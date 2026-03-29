@@ -45,10 +45,9 @@ def generate_launch_description():
         name="static_tf_camera",
         output="screen",
         arguments=[
-            # x y z qx qy qz qw parent child
-            "0.2", "0.0", "0.15",
-            "0.0", "0.0", "0.0", "1.0",
-            "base_link", "camera_link",
+            "--x", "0.2", "--y", "0.0", "--z", "0.15",
+            "--qx", "0.0", "--qy", "0.0", "--qz", "0.0", "--qw", "1.0",
+            "--frame-id", "base_link", "--child-frame-id", "camera_link",
         ],
     )
 

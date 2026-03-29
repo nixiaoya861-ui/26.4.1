@@ -3,20 +3,25 @@
 <package format="3">
   <name>vision_obstacle_detection</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>A* navigation and obstacle handling node for Go2 experiments.</description>
   <maintainer email="zender_zhang@todo.todo">zender_zhang</maintainer>
-  <license>TODO: License declaration</license>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
-
-  <depend>nets</depend>
-  <depend>utils</depend>
-  <depend>model_data</depend>
  
-  
   <export>
     <build_type>ament_python</build_type>
   </export>

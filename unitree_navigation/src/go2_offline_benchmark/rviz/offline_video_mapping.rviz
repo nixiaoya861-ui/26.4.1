@@ -1,0 +1,77 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+      Plane Cell Count: 80
+    - Class: rviz_default_plugins/Map
+      Enabled: true
+      Name: Map
+      Topic:
+        Value: /rtabmap/grid_prob_map
+    - Class: rviz_default_plugins/Path
+      Enabled: true
+      Name: AStarPath
+      Topic:
+        Value: /a_star_path
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: PathMarkers
+      Marker Topic:
+        Value: /a_star_markers/path
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: GoalMarkers
+      Marker Topic:
+        Value: /a_star_markers/goal
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: StartMarkers
+      Marker Topic:
+        Value: /a_star_markers/start
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: VideoObstacleGeometry
+      Marker Topic:
+        Value: /video_map/obstacle_markers
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Name: TF
+    - Class: rviz_default_plugins/Odometry
+      Enabled: true
+      Name: Odom
+      Topic:
+        Value: /odom
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: AugImage
+      Topic:
+        Value: /camera/color/image_aug
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /move_base_simple/goal
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 18
+      Focal Point:
+        X: 4
+        Y: 4
+        Z: 0

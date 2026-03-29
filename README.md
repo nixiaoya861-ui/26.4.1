@@ -159,3 +159,61 @@ rviz2
 
 
 ---
+
+---
+
+
+## 🔧 八、离线视频评测（无硬件）
+
+仓库现在额外提供了一个纯离线评测包 `go2_offline_benchmark`，可以在 **不连接 Unitree Go2、也不连接 RealSense** 的情况下直接运行：
+
+- 本地视频文件模拟 `/camera/color/image_raw`
+- 可选注入光照扰动、固定延迟、抖动和丢帧
+- 静态地图经 `map_relay_node` 转发到 `/rtabmap/grid_prob_map`
+- `fake_base_node` 闭环生成 `/odom` 与 `odom -> base_link` TF
+- `vision_obstacle_detection_node` 可直接消费离线图像 / 地图 / 里程计
+- `metrics_logger` 输出 CSV 指标，例如 success、collision、min_clearance、path_length、avg_speed、replan_count
+
+详细说明见 [docs/OFFLINE_BENCHMARK.md](docs/OFFLINE_BENCHMARK.md)。
+
+最小运行方式：
+
+```bash
+cd ~/Unitree-Go2-Mapping-and-Navigation-Using-Intel-RealSense-D435i-and-RTAB-Map/unitree_navigation
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-select vision_obstacle_detection go2_offline_benchmark
+source install/setup.bash
+ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path:=/absolute/path/to/your_video.mp4
+```
+
+如果希望直接用 RViz 发目标点，可以再加上：
+
+```bash
+ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path:=/absolute/path/to/your_video.mp4   rviz:=true   goal_topic:=/move_base_simple/goal
+```
+
+---
+
+## 🔧 九、统一收敛入口
+
+仓库现在提供了一个统一入口：
+
+```bash
+cd ~/Unitree-Go2-Mapping-and-Navigation-Using-Intel-RealSense-D435i-and-RTAB-Map/unitree_navigation
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install --packages-select vision_obstacle_detection go2_research_suite go2_offline_benchmark
+source install/setup.bash
+
+ros2 launch go2_research_suite converged_stack.launch.py preset:=sim_trav
+```
+
+可选 preset：
+
+- `sim_trav`：仓库内当前最完整的自包含闭环验证链路
+- `real_rtabmap`：真实机器人在线主链，假设外部 `RTAB-Map` 已运行；会额外启动 `tf_odom_adapter_node` 把 odom 对齐到 `map`
+- `trav_real`：把 `trav_mapping` 生成的离线先验地图 / 路线接到真实 Go2 执行
+- `offline_video_analysis`：普通单目视频分析链路，只用于视频驱动建图研究，不是命令闭环
+
+更完整的收敛设计说明见：
+
+`unitree_navigation/src/go2_research_suite/docs/CONVERGENCE_PLAN.md`

@@ -7,3 +7,9 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+.codex
+.codex/
+unitree_navigation/runs/
+trav_mapping/data/
+trav_mapping/outputs/
+trav_mapping/scripts/__pycache__/

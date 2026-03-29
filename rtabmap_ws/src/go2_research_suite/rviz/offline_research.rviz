@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<rviz>
+  <VisualizationManager>
+    <GlobalOptions fixed_frame="map" />
+    <Displays>
+      <Display class="rviz/Map" name="Map">
+        <Topic>/map</Topic>
+      </Display>
+      <Display class="rviz/Path" name="A* Path">
+        <Topic>/a_star_path</Topic>
+      </Display>
+      <Display class="rviz/MarkerArray" name="A* Markers">
+        <Topic>/a_star_markers</Topic>
+      </Display>
+      <Display class="rviz/TF" name="TF">
+        <Show Names>true</Show>
+      </Display>
+    </Displays>
+  </VisualizationManager>
+</rviz>

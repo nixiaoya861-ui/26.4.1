@@ -25,12 +25,23 @@ def build_occupancy(
     allow_unknown: bool = True,
 ) -> List[int]:
     """将 OccupancyGrid.data 阈值化为 {0,1} 占据标志的一维数组（1=障碍，0=可行）"""
-    out = [0] * (width * height)
-    for i, v in enumerate(data):
+    expected = width * height
+    out = [0] * expected
+
+    # 某些上游节点可能发出 len(data) 与 width*height 不一致的地图。
+    # 这里做裁剪/补齐，避免因为坏消息直接触发 IndexError。
+    count = min(len(data), expected)
+    for i in range(count):
+        v = data[i]
         if v < 0:  # 未知
             out[i] = 0 if allow_unknown else 1
         else:
             out[i] = 1 if v >= occ_threshold else 0
+
+    if count < expected:
+        fill = 0 if allow_unknown else 1
+        for i in range(count, expected):
+            out[i] = fill
     return out
 
 
