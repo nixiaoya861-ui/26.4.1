@@ -6,7 +6,8 @@ import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+
+from .common import reliable_qos
 
 
 class DelayInjectorNode(Node):
@@ -19,6 +20,7 @@ class DelayInjectorNode(Node):
         self.declare_parameter('drop_rate', 0.0)
         self.declare_parameter('seed', 0)
         self.declare_parameter('use_header_stamp', True)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
 
         self.odom_in = str(self.get_parameter('odom_in').value)
         self.odom_out = str(self.get_parameter('odom_out').value)
@@ -26,18 +28,23 @@ class DelayInjectorNode(Node):
         self.jitter_ms = float(self.get_parameter('jitter_ms').value)
         self.drop_rate = float(self.get_parameter('drop_rate').value)
         self.use_header_stamp = bool(self.get_parameter('use_header_stamp').value)
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
         self.rng = random.Random(int(self.get_parameter('seed').value))
 
-        qos = QoSProfile(depth=50)
-        self.pub = self.create_publisher(Odometry, self.odom_out, qos)
-        self.sub = self.create_subscription(Odometry, self.odom_in, self.odom_cb, qos)
+        self.pub = self.create_publisher(
+            Odometry,
+            self.odom_out,
+            reliable_qos(50, lifespan_sec=self.odom_qos_lifespan_sec),
+        )
+        self.sub = self.create_subscription(Odometry, self.odom_in, self.odom_cb, reliable_qos(50))
         self.timer = self.create_timer(0.005, self.flush_ready)
         self.queue: List[Tuple[int, int, Odometry]] = []
         self.seq = 0
 
         self.get_logger().info(
             f'delay injector listening on {self.odom_in}, publishing {self.odom_out}, '
-            f'delay_ms={self.delay_ms}, jitter_ms={self.jitter_ms}, drop_rate={self.drop_rate}'
+            f'delay_ms={self.delay_ms}, jitter_ms={self.jitter_ms}, drop_rate={self.drop_rate}, '
+            f'odom_qos_lifespan_sec={self.odom_qos_lifespan_sec:.2f}'
         )
 
     def odom_cb(self, msg: Odometry) -> None:

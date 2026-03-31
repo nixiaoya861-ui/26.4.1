@@ -13,6 +13,7 @@ setup(
         (f'share/{package_name}/launch', glob('launch/*.launch.py')),
         (f'share/{package_name}/maps', glob('maps/*')),
         (f'share/{package_name}/rviz', glob('rviz/*.rviz')),
+        (f'share/{package_name}/models/zerodce', glob('models/zerodce/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

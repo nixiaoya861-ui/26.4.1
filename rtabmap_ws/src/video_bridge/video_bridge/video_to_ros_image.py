@@ -6,15 +6,38 @@ import cv2
 import numpy as np
 import rclpy
 from cv_bridge import CvBridge
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, Image
+
+from .zero_dce import ZeroDCEEnhancer, resolve_default_weights_path
 
 
 def _to_bool(value) -> bool:
     if isinstance(value, bool):
         return value
     return str(value).lower() in ('true', '1', 'yes', 'on')
+
+
+def make_qos(
+    depth: int,
+    *,
+    reliable: bool,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    qos = QoSProfile(depth=max(1, int(depth)))
+    qos.history = HistoryPolicy.KEEP_LAST
+    qos.reliability = ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT
+    qos.durability = DurabilityPolicy.VOLATILE
+    if lifespan_sec is not None and lifespan_sec > 0.0:
+        qos.lifespan = Duration(seconds=float(lifespan_sec))
+    return qos
+
+
+def sensor_qos(depth: int = 5, *, lifespan_sec: Optional[float] = None) -> QoSProfile:
+    return make_qos(depth, reliable=False, lifespan_sec=lifespan_sec)
 
 
 class VideoToRosImage(Node):
@@ -35,6 +58,9 @@ class VideoToRosImage(Node):
         ).value
         self.encoding = self.declare_parameter('encoding', 'bgr8').value
         self.queue_size = max(1, int(self.declare_parameter('queue_size', 120).value))
+        self.image_qos_lifespan_sec = float(
+            self.declare_parameter('image_qos_lifespan_sec', 0.5).value
+        )
         self.start_time_offset = float(
             self.declare_parameter('start_time_offset', 0.0).value
         )
@@ -50,10 +76,34 @@ class VideoToRosImage(Node):
         self.augment_clahe = _to_bool(
             self.declare_parameter('augment.clahe', False).value
         )
+        self.augment_method = str(
+            self.declare_parameter('augment.method', 'classic').value
+        ).strip().lower()
+        self.augment_zero_dce_weights = str(
+            self.declare_parameter(
+                'augment.zero_dce_weights', resolve_default_weights_path()
+            ).value
+        )
+        self.augment_zero_dce_device = str(
+            self.declare_parameter('augment.zero_dce_device', 'auto').value
+        )
+        self.augment_zero_dce_scale_factor = max(
+            1,
+            int(self.declare_parameter('augment.zero_dce_scale_factor', 12).value),
+        )
+        self.augment_zero_dce_blend_alpha = float(
+            self.declare_parameter('augment.zero_dce_blend_alpha', 1.0).value
+        )
+        self.augment_zero_dce_fallback_to_classic = _to_bool(
+            self.declare_parameter(
+                'augment.zero_dce_fallback_to_classic', True
+            ).value
+        )
 
         self.bridge = CvBridge()
-        self.image_pub = self.create_publisher(Image, self.image_topic, self.queue_size)
-        self.info_pub = self.create_publisher(CameraInfo, self.info_topic, self.queue_size)
+        image_qos = sensor_qos(5, lifespan_sec=self.image_qos_lifespan_sec)
+        self.image_pub = self.create_publisher(Image, self.image_topic, image_qos)
+        self.info_pub = self.create_publisher(CameraInfo, self.info_topic, image_qos)
         self.capture = cv2.VideoCapture(self.video_path)
         if not self.capture.isOpened():
             message = f'Failed to open video file: {self.video_path}'
@@ -68,6 +118,15 @@ class VideoToRosImage(Node):
         self.timer_period = 1.0 / self.publish_fps
         self.gamma_lut = self._build_gamma_lut(self.augment_gamma)
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if self.augment_clahe else None
+        self.zero_dce = None
+
+        if self.augment_method == 'zero_dce' and self.augment_enable:
+            self._init_zero_dce()
+        elif self.augment_method not in ('classic', 'zero_dce'):
+            self.get_logger().warning(
+                f'Unknown augment.method={self.augment_method}, falling back to classic.'
+            )
+            self.augment_method = 'classic'
 
         self.start_frame_index = self._seek_to_offset(self.start_time_offset)
         frame, frame_size = self._read_frame()
@@ -89,15 +148,38 @@ class VideoToRosImage(Node):
             'Opened video: '
             f'path={self.video_path}, size={self.frame_width}x{self.frame_height}, '
             f'source_fps={self.source_fps:.3f}, publish_fps={self.publish_fps:.3f}, '
-            f'image_topic={self.image_topic}, info_topic={self.info_topic}'
+            f'image_topic={self.image_topic}, info_topic={self.info_topic}, '
+            f'image_qos_lifespan_sec={self.image_qos_lifespan_sec:.2f}'
         )
         self.get_logger().info(
             'Augment config: '
-            f'enable={self.augment_enable}, exposure={self.augment_exposure:.3f}, '
-            f'gamma={self.augment_gamma:.3f}, clahe={self.augment_clahe}'
+            f'enable={self.augment_enable}, method={self.augment_method}, '
+            f'exposure={self.augment_exposure:.3f}, gamma={self.augment_gamma:.3f}, '
+            f'clahe={self.augment_clahe}'
         )
+        if self.zero_dce is not None:
+            self.get_logger().info(f'Zero-DCE++ ready: {self.zero_dce.describe()}')
 
         self.timer = self.create_timer(self.timer_period, self._publish_next_frame)
+
+    def _init_zero_dce(self) -> None:
+        try:
+            self.zero_dce = ZeroDCEEnhancer(
+                weights_path=self.augment_zero_dce_weights,
+                device=self.augment_zero_dce_device,
+                scale_factor=self.augment_zero_dce_scale_factor,
+                blend_alpha=self.augment_zero_dce_blend_alpha,
+            )
+        except Exception as exc:
+            self.zero_dce = None
+            if self.augment_zero_dce_fallback_to_classic:
+                self.augment_method = 'classic'
+                self.get_logger().warning(
+                    'Zero-DCE++ init failed, falling back to classic mode: '
+                    f'{exc}'
+                )
+            else:
+                raise RuntimeError(f'Zero-DCE++ init failed: {exc}') from exc
 
     def _build_gamma_lut(self, gamma: float) -> np.ndarray:
         gamma = max(gamma, 1e-6)
@@ -146,7 +228,7 @@ class VideoToRosImage(Node):
         height, width = frame.shape[:2]
         return frame, (width, height)
 
-    def _apply_augmentation(self, frame: np.ndarray) -> np.ndarray:
+    def _apply_classic_augmentation(self, frame: np.ndarray) -> np.ndarray:
         adjusted = cv2.convertScaleAbs(frame, alpha=self.augment_exposure, beta=0.0)
         adjusted = cv2.LUT(adjusted, self.gamma_lut)
 
@@ -160,6 +242,22 @@ class VideoToRosImage(Node):
             )
 
         return adjusted
+
+    def _apply_augmentation(self, frame: np.ndarray) -> np.ndarray:
+        if self.augment_method == 'zero_dce' and self.zero_dce is not None:
+            try:
+                return self.zero_dce.enhance_bgr(frame)
+            except Exception as exc:
+                if self.augment_zero_dce_fallback_to_classic:
+                    self.augment_method = 'classic'
+                    self.zero_dce = None
+                    self.get_logger().warning(
+                        'Zero-DCE++ inference failed, switching to classic mode: '
+                        f'{exc}'
+                    )
+                else:
+                    raise RuntimeError(f'Zero-DCE++ inference failed: {exc}') from exc
+        return self._apply_classic_augmentation(frame)
 
     def _make_camera_info(self, width: int, height: int) -> CameraInfo:
         info = CameraInfo()

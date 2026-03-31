@@ -10,6 +10,8 @@ from nav_msgs.msg import OccupancyGrid, Path as NavPath
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 
+from .common import reliable_qos, sensor_qos
+
 
 def bgr_to_ros_image(frame: np.ndarray, stamp, frame_id: str) -> Image:
     msg = Image()
@@ -61,11 +63,11 @@ class TravMapOverlayNode(Node):
         self.actual_path_msg: Optional[NavPath] = None
         self.current_goal_msg: Optional[PoseStamped] = None
 
-        self.image_pub = self.create_publisher(Image, self.overlay_image_topic, 10)
-        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, 10)
-        self.create_subscription(NavPath, self.planned_path_topic, self.planned_cb, 10)
-        self.create_subscription(NavPath, self.actual_path_topic, self.actual_cb, 10)
-        self.create_subscription(PoseStamped, self.current_goal_topic, self.goal_cb, 10)
+        self.image_pub = self.create_publisher(Image, self.overlay_image_topic, sensor_qos(5))
+        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, reliable_qos(10))
+        self.create_subscription(NavPath, self.planned_path_topic, self.planned_cb, reliable_qos(10))
+        self.create_subscription(NavPath, self.actual_path_topic, self.actual_cb, reliable_qos(10))
+        self.create_subscription(PoseStamped, self.current_goal_topic, self.goal_cb, reliable_qos(10))
         self.timer = self.create_timer(max(0.2, self.render_period_sec), self.timer_cb)
 
     def map_cb(self, msg: OccupancyGrid) -> None:

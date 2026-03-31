@@ -5,6 +5,8 @@
 `go2_offline_benchmark` lets this repository run an offline navigation evaluation loop without a real Unitree Go2 or a RealSense camera.
 A local video file is published as `/camera/color/image_raw`, optional lighting perturbations and delay/drop faults are injected, a static map is relayed onto `/rtabmap/grid_prob_map`, `vision_obstacle_detection_node` consumes the image/map/odom topics, and `metrics_logger` writes CSV metrics for each goal episode.
 
+`lighting_augmentor` now also supports an optional `Zero-DCE++` low-light enhancement mode for underexposed video frames.
+
 The package lives at `unitree_navigation/src/go2_offline_benchmark` and is implemented as an `ament_python` ROS 2 package.
 
 ## Dependencies
@@ -54,6 +56,9 @@ ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path
 
 # Use the RViz GUI and a different goal topic
 ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path:=/absolute/path/to/your_video.mp4   rviz:=true   goal_topic:=/move_base_simple/goal
+
+# Use Zero-DCE++ for low-light / underexposed enhancement
+ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path:=/absolute/path/to/your_video.mp4   augmentor_mode:=zero_dce   zero_dce_weights:=/absolute/path/to/Epoch99.pth
 ```
 
 ## Launch Graph
@@ -84,6 +89,7 @@ ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path
 ### Lighting perturbation
 
 - `enable_augmentor`: enable or disable `lighting_augmentor`
+- `augmentor_mode`: `classic` or `zero_dce`
 - `gamma`: gamma correction factor
 - `brightness`: additive brightness bias in pixel values
 - `contrast`: multiplicative contrast scale
@@ -93,6 +99,11 @@ ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path
 - `glare_patch_x`, `glare_patch_y`: glare center in normalized image coordinates
 - `flicker_freq`: sinusoidal flicker frequency in Hz
 - `flicker_amp`: flicker amplitude multiplier
+- `zero_dce_weights`: path to the upstream `Epoch99.pth` checkpoint
+- `zero_dce_device`: `auto`, `cpu`, or `cuda`
+- `zero_dce_scale_factor`: downsample factor used by the Zero-DCE++ backbone, default `12`
+- `zero_dce_blend_alpha`: blend ratio between enhanced frame and original frame
+- `zero_dce_fallback_to_classic`: fall back to the classic gamma/brightness pipeline if Zero-DCE++ init fails
 
 ### Delay and frame drop
 
@@ -165,3 +176,5 @@ ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path
 - The static map defaults to `unitree_navigation/src/go2_offline_benchmark/maps/simple.yaml`.
 - `metrics_logger` also writes a sidecar JSON config file next to the CSV.
 - `vision_obstacle_detection_node` is launched in `control_mode:=twist` and consumes the offline image/map/odom topics directly.
+- Zero-DCE++ weights are not redistributed here. Put `Epoch99.pth` under `unitree_navigation/src/go2_offline_benchmark/models/zerodce/` or pass `zero_dce_weights:=...` explicitly.
+- The upstream Zero-DCE_extension README labels the pretrained model for academic / non-commercial use.

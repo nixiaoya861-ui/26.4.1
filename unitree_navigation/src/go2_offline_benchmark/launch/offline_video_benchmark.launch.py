@@ -61,6 +61,7 @@ def _runtime_nodes(context, has_nav2: bool):
                 'image_topic': image_topic,
                 'camera_info_topic': camera_info_topic,
                 'queue_size': ParameterValue(LaunchConfiguration('queue_size'), value_type=int),
+                'image_qos_lifespan_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
             }],
         ),
     ]
@@ -75,6 +76,7 @@ def _runtime_nodes(context, has_nav2: bool):
                 parameters=[{
                     'image_topic_in': image_topic,
                     'image_topic_out': augmented_image_topic,
+                    'mode': LaunchConfiguration('augmentor_mode'),
                     'gamma': ParameterValue(LaunchConfiguration('gamma'), value_type=float),
                     'brightness': ParameterValue(LaunchConfiguration('brightness'), value_type=float),
                     'contrast': ParameterValue(LaunchConfiguration('contrast'), value_type=float),
@@ -85,7 +87,13 @@ def _runtime_nodes(context, has_nav2: bool):
                     'glare_patch_y': ParameterValue(LaunchConfiguration('glare_patch_y'), value_type=float),
                     'flicker_freq': ParameterValue(LaunchConfiguration('flicker_freq'), value_type=float),
                     'flicker_amp': ParameterValue(LaunchConfiguration('flicker_amp'), value_type=float),
+                    'zero_dce_weights': LaunchConfiguration('zero_dce_weights'),
+                    'zero_dce_device': LaunchConfiguration('zero_dce_device'),
+                    'zero_dce_scale_factor': ParameterValue(LaunchConfiguration('zero_dce_scale_factor'), value_type=int),
+                    'zero_dce_blend_alpha': ParameterValue(LaunchConfiguration('zero_dce_blend_alpha'), value_type=float),
+                    'zero_dce_fallback_to_classic': ParameterValue(LaunchConfiguration('zero_dce_fallback_to_classic'), value_type=bool),
                     'queue_size': ParameterValue(LaunchConfiguration('queue_size'), value_type=int),
+                    'image_qos_lifespan_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
                 }],
             )
         )
@@ -105,6 +113,8 @@ def _runtime_nodes(context, has_nav2: bool):
                     'jitter_ms': ParameterValue(LaunchConfiguration('jitter_ms'), value_type=float),
                     'drop_rate': ParameterValue(LaunchConfiguration('drop_rate'), value_type=float),
                     'queue_size': ParameterValue(LaunchConfiguration('queue_size'), value_type=int),
+                    'image_qos_lifespan_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
+                    'odom_qos_lifespan_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
                 }],
             )
         )
@@ -131,6 +141,8 @@ def _runtime_nodes(context, has_nav2: bool):
                     'initial_x': ParameterValue(LaunchConfiguration('video_initial_x'), value_type=float),
                     'initial_y': ParameterValue(LaunchConfiguration('video_initial_y'), value_type=float),
                     'initial_yaw': ParameterValue(LaunchConfiguration('video_initial_yaw'), value_type=float),
+                    'image_qos_lifespan_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
+                    'odom_qos_lifespan_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
                 }],
             ),
         ])
@@ -191,7 +203,11 @@ def _runtime_nodes(context, has_nav2: bool):
                 executable='fake_base_node',
                 name='fake_base',
                 output='screen',
-                parameters=[{'cmd_vel_topic': fake_base_cmd_topic, 'odom_topic': '/odom'}],
+                parameters=[{
+                    'cmd_vel_topic': fake_base_cmd_topic,
+                    'odom_topic': '/odom',
+                    'odom_qos_lifespan_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
+                }],
             ),
         ])
 
@@ -224,7 +240,8 @@ def _runtime_nodes(context, has_nav2: bool):
                 'keyboard_enabled': False,
                 'start_mode': 'auto',
                 'rgb_topic': final_image_topic,
-                'image_timeout_sec': 2.0,
+                'image_timeout_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
+                'odom_timeout_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
             }],
         ),
         Node(
@@ -285,6 +302,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('delayed_cmd_vel_topic', default_value='/cmd_vel_delayed'),
         DeclareLaunchArgument('vision_image_topic', default_value='__auto__'),
         DeclareLaunchArgument('enable_augmentor', default_value='true'),
+        DeclareLaunchArgument('augmentor_mode', default_value='classic'),
         DeclareLaunchArgument('enable_delay', default_value='false'),
         DeclareLaunchArgument('delay_target', default_value='image'),
         DeclareLaunchArgument('delay_ms', default_value='0.0'),
@@ -300,7 +318,14 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('glare_patch_y', default_value='0.25'),
         DeclareLaunchArgument('flicker_freq', default_value='0.0'),
         DeclareLaunchArgument('flicker_amp', default_value='0.0'),
+        DeclareLaunchArgument('zero_dce_weights', default_value=''),
+        DeclareLaunchArgument('zero_dce_device', default_value='auto'),
+        DeclareLaunchArgument('zero_dce_scale_factor', default_value='12'),
+        DeclareLaunchArgument('zero_dce_blend_alpha', default_value='1.0'),
+        DeclareLaunchArgument('zero_dce_fallback_to_classic', default_value='true'),
         DeclareLaunchArgument('goal_topic', default_value='/goal_pose'),
+        DeclareLaunchArgument('image_timeout_sec', default_value='2.0'),
+        DeclareLaunchArgument('odom_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument('goal_tolerance', default_value='0.3'),
         DeclareLaunchArgument('timeout_sec', default_value='120.0'),
         DeclareLaunchArgument('occupied_thresh', default_value='65'),

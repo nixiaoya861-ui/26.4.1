@@ -7,6 +7,8 @@ from rclpy.node import Node
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from .common import reliable_qos
+
 
 def normalize_quaternion(x: float, y: float, z: float, w: float):
     norm = math.sqrt(x * x + y * y + z * z + w * w)
@@ -51,6 +53,7 @@ class TFOdomAdapterNode(Node):
         self.declare_parameter('fallback_source_frame', 'odom')
         self.declare_parameter('use_latest_tf', True)
         self.declare_parameter('warn_period_sec', 5.0)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
 
         self.input_topic = str(self.get_parameter('input_topic').value)
         self.output_topic = str(self.get_parameter('output_topic').value)
@@ -58,16 +61,22 @@ class TFOdomAdapterNode(Node):
         self.fallback_source_frame = str(self.get_parameter('fallback_source_frame').value)
         self.use_latest_tf = bool(self.get_parameter('use_latest_tf').value)
         self.warn_period_sec = max(0.1, float(self.get_parameter('warn_period_sec').value))
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self.pub = self.create_publisher(Odometry, self.output_topic, 20)
-        self.sub = self.create_subscription(Odometry, self.input_topic, self.odom_cb, 50)
+        self.pub = self.create_publisher(
+            Odometry,
+            self.output_topic,
+            reliable_qos(20, lifespan_sec=self.odom_qos_lifespan_sec),
+        )
+        self.sub = self.create_subscription(Odometry, self.input_topic, self.odom_cb, reliable_qos(50))
 
         self.last_warn_time = 0.0
         self.get_logger().info(
             f'TF odom adapter listening on {self.input_topic}, publishing {self.output_topic}, '
-            f'target_frame={self.target_frame}, use_latest_tf={self.use_latest_tf}'
+            f'target_frame={self.target_frame}, use_latest_tf={self.use_latest_tf}, '
+            f'odom_qos_lifespan_sec={self.odom_qos_lifespan_sec:.2f}'
         )
 
     def warn_periodically(self, message: str) -> None:

@@ -10,10 +10,11 @@ import rclpy
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
 from rclpy.node import Node
+from rclpy.time import Time
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from .common import append_csv_row, ensure_dir, save_json
+from .common import append_csv_row, ensure_dir, reliable_qos, save_json, sensor_qos
 
 
 class MetricsLoggerNode(Node):
@@ -49,9 +50,15 @@ class MetricsLoggerNode(Node):
         self.declare_parameter('video_fps', 30.0)
         self.declare_parameter('video_loop', True)
         self.declare_parameter('augment_enable', False)
+        self.declare_parameter('augment_method', 'classic')
         self.declare_parameter('augment_gamma', 1.0)
         self.declare_parameter('augment_exposure', 1.0)
         self.declare_parameter('augment_clahe', False)
+        self.declare_parameter('zero_dce_weights', '')
+        self.declare_parameter('zero_dce_device', 'auto')
+        self.declare_parameter('zero_dce_scale_factor', 12)
+        self.declare_parameter('zero_dce_blend_alpha', 1.0)
+        self.declare_parameter('zero_dce_fallback_to_classic', True)
         self.declare_parameter('vision_min_quality', 0.2)
         self.declare_parameter('vision_speed_sensitivity', 0.8)
         self.declare_parameter('vision_yaw_sensitivity', 0.6)
@@ -81,8 +88,10 @@ class MetricsLoggerNode(Node):
             'collision_occ_threshold', 'log_hz', 'stop_speed_eps', 'delay_ms',
             'jitter_ms', 'drop_rate', 'fn_rate', 'fp_rate', 'seed',
             'enable_delay', 'enable_corruptor', 'goals_mode', 'goals_file', 'benchmark_name',
-            'video_path', 'video_fps', 'video_loop', 'augment_enable', 'augment_gamma',
-            'augment_exposure', 'augment_clahe', 'image_timeout_sec', 'vision_min_quality',
+            'video_path', 'video_fps', 'video_loop', 'augment_enable', 'augment_method',
+            'augment_gamma', 'augment_exposure', 'augment_clahe', 'zero_dce_weights',
+            'zero_dce_device', 'zero_dce_scale_factor', 'zero_dce_blend_alpha',
+            'zero_dce_fallback_to_classic', 'image_timeout_sec', 'vision_min_quality',
             'vision_speed_sensitivity', 'vision_yaw_sensitivity', 'vision_stop_threshold'
         ]
         config = {name: self.get_parameter(name).value for name in config_names}
@@ -94,7 +103,7 @@ class MetricsLoggerNode(Node):
         self.goal_msg: Optional[PoseStamped] = None
         self.last_odom: Optional[Odometry] = None
         self.last_path: Optional[NavPath] = None
-        self.last_image_time = None
+        self.last_image_time: Optional[Time] = None
         self.last_image_brightness = 0.0
         self.last_image_contrast = 0.0
         self.last_vision_quality = 0.0
@@ -115,12 +124,12 @@ class MetricsLoggerNode(Node):
         self.vision_quality_samples: List[float] = []
         self.image_age_samples: List[float] = []
 
-        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, 20)
-        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, 5)
-        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, 10)
-        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, 20)
-        self.create_subscription(NavPath, self.path_topic, self.path_cb, 5)
-        self.create_subscription(Image, self.image_topic, self.image_cb, 10)
+        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, reliable_qos(20))
+        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, reliable_qos(5))
+        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, reliable_qos(10))
+        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, reliable_qos(20))
+        self.create_subscription(NavPath, self.path_topic, self.path_cb, reliable_qos(5))
+        self.create_subscription(Image, self.image_topic, self.image_cb, sensor_qos(5))
         self.timer = self.create_timer(1.0 / max(self.log_hz, 1.0), self.tick)
 
     def path_cb(self, msg: NavPath) -> None:
@@ -144,10 +153,16 @@ class MetricsLoggerNode(Node):
         contrast = float(min(np.std(gray) / 64.0, 1.0))
         brightness_score = max(0.0, 1.0 - min(abs(brightness - 0.5) / 0.5, 1.0))
         quality = min(1.0, max(0.0, 0.65 * brightness_score + 0.35 * contrast))
-        self.last_image_time = self.get_clock().now()
+        self.last_image_time = self._msg_time_or_now(msg)
         self.last_image_brightness = brightness
         self.last_image_contrast = contrast
         self.last_vision_quality = quality
+
+    def _msg_time_or_now(self, msg: Image) -> Time:
+        stamp = msg.header.stamp
+        if int(stamp.sec) != 0 or int(stamp.nanosec) != 0:
+            return Time.from_msg(stamp, clock_type=self.get_clock().clock_type)
+        return self.get_clock().now()
 
     def _image_to_bgr(self, msg: Image):
         if msg.height == 0 or msg.width == 0:
@@ -202,7 +217,7 @@ class MetricsLoggerNode(Node):
         if self.last_image_time is None:
             self.image_age_samples.append(self.image_timeout_sec)
             return
-        age = (self.get_clock().now() - self.last_image_time).nanoseconds / 1e9
+        age = max(0.0, (self.get_clock().now() - self.last_image_time).nanoseconds / 1e9)
         self.image_age_samples.append(age)
 
     def sample_environment(self, x: float, y: float) -> None:

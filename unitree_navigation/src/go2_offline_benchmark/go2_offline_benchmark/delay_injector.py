@@ -9,6 +9,8 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 
+from .common import reliable_qos, sensor_qos
+
 
 MSG_TYPES: Dict[str, Type] = {
     'image': Image,
@@ -31,6 +33,8 @@ class DelayInjector(Node):
         self.declare_parameter('drop_rate', 0.0)
         self.declare_parameter('queue_size', 120)
         self.declare_parameter('poll_hz', 200.0)
+        self.declare_parameter('image_qos_lifespan_sec', 0.5)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
 
         self.message_type_name = str(self.get_parameter('message_type').value)
         if self.message_type_name not in MSG_TYPES:
@@ -43,9 +47,12 @@ class DelayInjector(Node):
         self.drop_rate = float(self.get_parameter('drop_rate').value)
         self.queue_size = max(1, int(self.get_parameter('queue_size').value))
         self.poll_hz = max(10.0, float(self.get_parameter('poll_hz').value))
+        self.image_qos_lifespan_sec = float(self.get_parameter('image_qos_lifespan_sec').value)
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
 
-        self.pub = self.create_publisher(self.msg_type, self.output_topic, self.queue_size)
-        self.sub = self.create_subscription(self.msg_type, self.input_topic, self.input_cb, self.queue_size)
+        qos = self._topic_qos()
+        self.pub = self.create_publisher(self.msg_type, self.output_topic, qos)
+        self.sub = self.create_subscription(self.msg_type, self.input_topic, self.input_cb, qos)
         self.timer = self.create_timer(1.0 / self.poll_hz, self.flush_ready)
         self.pending = []
         self.seq = 0
@@ -53,6 +60,15 @@ class DelayInjector(Node):
         self.get_logger().info(
             f'Delay injector type={self.message_type_name} input={self.input_topic} output={self.output_topic}'
         )
+
+    def _topic_qos(self):
+        if self.message_type_name in ('image', 'camera_info'):
+            return sensor_qos(5, lifespan_sec=self.image_qos_lifespan_sec)
+        if self.message_type_name == 'odom':
+            return reliable_qos(50, lifespan_sec=self.odom_qos_lifespan_sec)
+        if self.message_type_name == 'twist':
+            return reliable_qos(50)
+        return reliable_qos(self.queue_size)
 
     def input_cb(self, msg) -> None:
         if self.drop_rate > 0.0 and self.rng.random() < self.drop_rate:

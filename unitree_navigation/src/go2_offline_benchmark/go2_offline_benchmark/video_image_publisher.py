@@ -10,6 +10,8 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 
+from .common import sensor_qos
+
 
 def _to_bool(value) -> bool:
     if isinstance(value, bool):
@@ -32,10 +34,12 @@ class VideoImagePublisher(Node):
         self.cx = float(self.declare_parameter('cx', 0.0).value)
         self.cy = float(self.declare_parameter('cy', 0.0).value)
         self.queue_size = max(1, int(self.declare_parameter('queue_size', 120).value))
+        self.image_qos_lifespan_sec = float(self.declare_parameter('image_qos_lifespan_sec', 0.5).value)
 
         self.bridge = CvBridge()
-        self.image_pub = self.create_publisher(Image, self.image_topic, self.queue_size)
-        self.info_pub = self.create_publisher(CameraInfo, self.camera_info_topic, self.queue_size)
+        image_qos = sensor_qos(5, lifespan_sec=self.image_qos_lifespan_sec)
+        self.image_pub = self.create_publisher(Image, self.image_topic, image_qos)
+        self.info_pub = self.create_publisher(CameraInfo, self.camera_info_topic, image_qos)
 
         self.capture = cv2.VideoCapture(self.video_path)
         if not self.capture.isOpened():
@@ -54,7 +58,9 @@ class VideoImagePublisher(Node):
         self.camera_info_template = self.make_camera_info(self.frame_width, self.frame_height)
         self.timer = self.create_timer(self.timer_period, self.publish_next)
         self.get_logger().info(
-            f'Opened video {self.video_path} size={self.frame_width}x{self.frame_height} source_fps={self.source_fps:.2f} publish_fps={self.publish_fps:.2f}'
+            f'Opened video {self.video_path} size={self.frame_width}x{self.frame_height} '
+            f'source_fps={self.source_fps:.2f} publish_fps={self.publish_fps:.2f} '
+            f'image_qos_lifespan_sec={self.image_qos_lifespan_sec:.2f}'
         )
 
     def make_camera_info(self, width: int, height: int) -> CameraInfo:

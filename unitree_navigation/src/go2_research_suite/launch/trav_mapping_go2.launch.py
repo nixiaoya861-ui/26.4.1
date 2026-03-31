@@ -53,6 +53,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('shutdown_delay_sec', default_value='0.5'),
         DeclareLaunchArgument('inflation_radius', default_value='0.20'),
         DeclareLaunchArgument('image_timeout_sec', default_value='0.5'),
+        DeclareLaunchArgument('odom_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument('rviz', default_value='false'),
     ]
 
@@ -100,6 +101,7 @@ def generate_launch_description() -> LaunchDescription:
                 'publish_intermediate_goals': ParameterValue(LaunchConfiguration('publish_intermediate_goals'), value_type=bool),
                 'shutdown_on_completion': ParameterValue(LaunchConfiguration('shutdown_on_completion'), value_type=bool),
                 'shutdown_delay_sec': ParameterValue(LaunchConfiguration('shutdown_delay_sec'), value_type=float),
+                'aligned_odom_qos_lifespan_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
                 'summary_path': LaunchConfiguration('summary_path'),
                 'actual_path_csv': LaunchConfiguration('actual_path_csv'),
             }],
@@ -121,6 +123,7 @@ def generate_launch_description() -> LaunchDescription:
                 'start_mode': LaunchConfiguration('start_mode'),
                 'rgb_topic': LaunchConfiguration('image_topic'),
                 'image_timeout_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
+                'odom_timeout_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
             }],
         ),
         Node(

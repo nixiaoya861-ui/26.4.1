@@ -8,12 +8,11 @@ import rclpy
 from geometry_msgs.msg import Point, TransformStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
-from .common import yaw_to_quaternion
+from .common import reliable_qos, sensor_qos, yaw_to_quaternion
 
 
 def ros_image_to_bgr(msg: Image) -> Optional[np.ndarray]:
@@ -86,6 +85,8 @@ class VideoMapLocalizer(Node):
         self.declare_parameter('initial_y', 1.0)
         self.declare_parameter('initial_yaw', 0.0)
         self.declare_parameter('queue_size', 20)
+        self.declare_parameter('image_qos_lifespan_sec', 0.5)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
 
         self.image_topic = str(self.get_parameter('image_topic').value)
         self.camera_info_topic = str(self.get_parameter('camera_info_topic').value)
@@ -126,6 +127,8 @@ class VideoMapLocalizer(Node):
         self.min_orb_matches = int(self.get_parameter('min_orb_matches').value)
         self.yaw_gain = float(self.get_parameter('yaw_gain').value)
         self.queue_size = max(1, int(self.get_parameter('queue_size').value))
+        self.image_qos_lifespan_sec = float(self.get_parameter('image_qos_lifespan_sec').value)
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
 
         self.width = max(1, int(round(self.map_size_m / max(self.resolution, 1e-6))))
         self.height = self.width
@@ -147,16 +150,21 @@ class VideoMapLocalizer(Node):
         self.orb = cv2.ORB_create(nfeatures=self.orb_features)
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
 
-        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.map_pub = self.create_publisher(OccupancyGrid, self.map_topic, qos)
-        self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 20)
-        self.marker_pub = self.create_publisher(MarkerArray, self.obstacle_marker_topic, 10)
+        self.map_pub = self.create_publisher(OccupancyGrid, self.map_topic, reliable_qos(1, transient_local=True))
+        self.odom_pub = self.create_publisher(
+            Odometry,
+            self.odom_topic,
+            reliable_qos(20, lifespan_sec=self.odom_qos_lifespan_sec),
+        )
+        self.marker_pub = self.create_publisher(MarkerArray, self.obstacle_marker_topic, reliable_qos(10))
         self.tf_pub = TransformBroadcaster(self)
 
-        self.create_subscription(Image, self.image_topic, self.image_cb, self.queue_size)
-        self.create_subscription(CameraInfo, self.camera_info_topic, self.camera_info_cb, self.queue_size)
+        self.create_subscription(Image, self.image_topic, self.image_cb, sensor_qos(5))
+        self.create_subscription(CameraInfo, self.camera_info_topic, self.camera_info_cb, sensor_qos(5))
         self.get_logger().info(
-            f'Video map localizer listening on {self.image_topic}, publishing {self.map_topic} and {self.odom_topic}'
+            f'Video map localizer listening on {self.image_topic}, publishing {self.map_topic} and {self.odom_topic}, '
+            f'image_qos_lifespan_sec={self.image_qos_lifespan_sec:.2f}, '
+            f'odom_qos_lifespan_sec={self.odom_qos_lifespan_sec:.2f}'
         )
 
     def camera_info_cb(self, msg: CameraInfo) -> None:

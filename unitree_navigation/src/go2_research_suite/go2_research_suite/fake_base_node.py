@@ -6,7 +6,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from tf2_ros import TransformBroadcaster
 
-from .common import yaw_to_quaternion
+from .common import reliable_qos, yaw_to_quaternion
 
 
 class FakeBaseNode(Node):
@@ -22,6 +22,7 @@ class FakeBaseNode(Node):
         self.declare_parameter('idle_linear_y', 0.0)
         self.declare_parameter('idle_angular_z', 0.0)
         self.declare_parameter('cmd_timeout_sec', 0.5)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
 
         self.cmd_vel_topic = str(self.get_parameter('cmd_vel_topic').value)
         self.odom_topic = str(self.get_parameter('odom_topic').value)
@@ -33,6 +34,7 @@ class FakeBaseNode(Node):
         self.idle_linear_y = float(self.get_parameter('idle_linear_y').value)
         self.idle_angular_z = float(self.get_parameter('idle_angular_z').value)
         self.cmd_timeout_sec = float(self.get_parameter('cmd_timeout_sec').value)
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
 
         self.cmd = Twist()
         self.x = 1.0
@@ -41,8 +43,12 @@ class FakeBaseNode(Node):
         self.last_time = self.get_clock().now()
         self.last_cmd_time = self.get_clock().now()
 
-        self.sub = self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, 20)
-        self.pub = self.create_publisher(Odometry, self.odom_topic, 20)
+        self.sub = self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, reliable_qos(20))
+        self.pub = self.create_publisher(
+            Odometry,
+            self.odom_topic,
+            reliable_qos(20, lifespan_sec=self.odom_qos_lifespan_sec),
+        )
         self.tf_pub = TransformBroadcaster(self)
         self.timer = self.create_timer(1.0 / max(self.update_hz, 1.0), self.tick)
 

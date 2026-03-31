@@ -5,6 +5,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def _find_repo_root() -> Path:
@@ -32,6 +33,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('control_mode', default_value='twist'),
         DeclareLaunchArgument('image_hz', default_value='12.0'),
         DeclareLaunchArgument('image_timeout_sec', default_value='2.0'),
+        DeclareLaunchArgument('odom_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument('shutdown_on_completion', default_value='true'),
         DeclareLaunchArgument('shutdown_delay_sec', default_value='0.5'),
         DeclareLaunchArgument('rviz', default_value='false'),
@@ -49,6 +51,8 @@ def generate_launch_description() -> LaunchDescription:
                 'image_topic': '/camera/color/image_raw',
                 'camera_info_topic': '/camera/color/camera_info',
                 'image_hz': LaunchConfiguration('image_hz'),
+                'image_qos_lifespan_sec': ParameterValue(LaunchConfiguration('image_timeout_sec'), value_type=float),
+                'odom_qos_lifespan_sec': ParameterValue(LaunchConfiguration('odom_timeout_sec'), value_type=float),
                 'command_log_csv': LaunchConfiguration('command_log_csv'),
                 'state_log_csv': LaunchConfiguration('state_log_csv'),
             }],
@@ -67,6 +71,7 @@ def generate_launch_description() -> LaunchDescription:
                 'actual_path_csv': LaunchConfiguration('actual_path_csv'),
                 'summary_path': LaunchConfiguration('summary_path'),
                 'image_timeout_sec': LaunchConfiguration('image_timeout_sec'),
+                'odom_timeout_sec': LaunchConfiguration('odom_timeout_sec'),
                 'shutdown_on_completion': LaunchConfiguration('shutdown_on_completion'),
                 'shutdown_delay_sec': LaunchConfiguration('shutdown_delay_sec'),
                 'rviz': LaunchConfiguration('rviz'),

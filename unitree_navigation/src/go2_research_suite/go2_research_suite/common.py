@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 from ament_index_python.packages import get_package_share_directory
+from rclpy.duration import Duration
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from yaml import safe_load
 
 
@@ -44,6 +46,40 @@ def iter_circle_offsets(radius_cells: int) -> Iterable[Tuple[int, int]]:
 
 def clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
+
+
+def make_qos(
+    depth: int,
+    *,
+    reliable: bool,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    qos = QoSProfile(depth=max(1, int(depth)))
+    qos.history = HistoryPolicy.KEEP_LAST
+    qos.reliability = ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT
+    qos.durability = DurabilityPolicy.TRANSIENT_LOCAL if transient_local else DurabilityPolicy.VOLATILE
+    if lifespan_sec is not None and lifespan_sec > 0.0:
+        qos.lifespan = Duration(seconds=float(lifespan_sec))
+    return qos
+
+
+def reliable_qos(
+    depth: int = 10,
+    *,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    return make_qos(
+        depth,
+        reliable=True,
+        transient_local=transient_local,
+        lifespan_sec=lifespan_sec,
+    )
+
+
+def sensor_qos(depth: int = 5, *, lifespan_sec: Optional[float] = None) -> QoSProfile:
+    return make_qos(depth, reliable=False, lifespan_sec=lifespan_sec)
 
 
 def save_json(path: str, payload: dict) -> None:

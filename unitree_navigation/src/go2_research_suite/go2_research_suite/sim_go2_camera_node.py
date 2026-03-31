@@ -14,7 +14,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import TransformBroadcaster
 
-from .common import ensure_dir, yaw_to_quaternion
+from .common import ensure_dir, reliable_qos, sensor_qos, yaw_to_quaternion
 
 
 def bgr_to_ros_image(frame: np.ndarray, stamp, frame_id: str) -> Image:
@@ -55,6 +55,8 @@ class SimGo2CameraNode(Node):
         self.declare_parameter('linear_scale', 1.0)
         self.declare_parameter('angular_scale', 1.0)
         self.declare_parameter('publish_tf', True)
+        self.declare_parameter('image_qos_lifespan_sec', 0.5)
+        self.declare_parameter('odom_qos_lifespan_sec', 0.5)
         self.declare_parameter('command_log_csv', str(Path.home() / 'runs' / 'sim_go2' / timestamp / 'command_log.csv'))
         self.declare_parameter('state_log_csv', str(Path.home() / 'runs' / 'sim_go2' / timestamp / 'state_log.csv'))
 
@@ -79,6 +81,8 @@ class SimGo2CameraNode(Node):
         self.linear_scale = float(self.get_parameter('linear_scale').value)
         self.angular_scale = float(self.get_parameter('angular_scale').value)
         self.publish_tf = bool(self.get_parameter('publish_tf').value)
+        self.image_qos_lifespan_sec = float(self.get_parameter('image_qos_lifespan_sec').value)
+        self.odom_qos_lifespan_sec = float(self.get_parameter('odom_qos_lifespan_sec').value)
         self.command_log_csv = Path(str(self.get_parameter('command_log_csv').value))
         self.state_log_csv = Path(str(self.get_parameter('state_log_csv').value))
         ensure_dir(str(self.command_log_csv.parent))
@@ -112,19 +116,33 @@ class SimGo2CameraNode(Node):
         self.camera_info_template = self._make_camera_info(self.image_width, self.image_height)
 
         if self.RequestMsg is not None:
-            self.create_subscription(self.RequestMsg, self.request_topic, self.request_cb, 50)
-        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_vel_cb, 50)
-        self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 50)
-        self.image_pub = self.create_publisher(Image, self.image_topic, 20)
-        self.camera_info_pub = self.create_publisher(CameraInfo, self.camera_info_topic, 20)
-        self.command_twist_pub = self.create_publisher(Twist, self.command_twist_topic, 20)
+            self.create_subscription(self.RequestMsg, self.request_topic, self.request_cb, reliable_qos(50))
+        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_vel_cb, reliable_qos(50))
+        self.odom_pub = self.create_publisher(
+            Odometry,
+            self.odom_topic,
+            reliable_qos(50, lifespan_sec=self.odom_qos_lifespan_sec),
+        )
+        self.image_pub = self.create_publisher(
+            Image,
+            self.image_topic,
+            sensor_qos(5, lifespan_sec=self.image_qos_lifespan_sec),
+        )
+        self.camera_info_pub = self.create_publisher(
+            CameraInfo,
+            self.camera_info_topic,
+            sensor_qos(5, lifespan_sec=self.image_qos_lifespan_sec),
+        )
+        self.command_twist_pub = self.create_publisher(Twist, self.command_twist_topic, reliable_qos(20))
         self.tf_pub = TransformBroadcaster(self) if self.publish_tf else None
         self.motion_timer = self.create_timer(1.0 / max(self.update_hz, 1.0), self.motion_tick)
         self.image_timer = self.create_timer(1.0 / max(self.image_hz, 1.0), self.image_tick)
 
         self.get_logger().info(
             f'Sim Go2 node listening on {self.request_topic}, publishing odom={self.odom_topic}, '
-            f'image={self.image_topic}, camera_info={self.camera_info_topic}'
+            f'image={self.image_topic}, camera_info={self.camera_info_topic}, '
+            f'image_qos_lifespan_sec={self.image_qos_lifespan_sec:.2f}, '
+            f'odom_qos_lifespan_sec={self.odom_qos_lifespan_sec:.2f}'
         )
 
     def _init_csv_logs(self) -> None:

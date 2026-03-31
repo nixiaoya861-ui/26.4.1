@@ -288,6 +288,7 @@ def main():
     ap.add_argument("--mapping_view", choices=["trail_focus", "full"], default="trail_focus")
     ap.add_argument("--mapping_focus_margin_m", type=float, default=7.5)
     ap.add_argument("--mapping_focus_min_span_m", type=float, default=12.0)
+    ap.add_argument("--mapping_only", action="store_true")
     args = ap.parse_args()
 
     progress_paths = discover_progress_frames(args.progress_dir)
@@ -332,48 +333,50 @@ def main():
         )
         frames.append(Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)))
 
-    last_progress_idx = int(progress_paths[-1].stem)
-    last_video_frame = read_frame_at(cap, last_progress_idx)
+    if not args.mapping_only:
+        last_progress_idx = int(progress_paths[-1].stem)
+        last_video_frame = read_frame_at(cap, last_progress_idx)
+
+        selected_nav_indices = list(range(0, len(route_traj), max(1, args.nav_sample)))
+        if selected_nav_indices[-1] != len(route_traj) - 1:
+            selected_nav_indices.append(len(route_traj) - 1)
+
+        for nav_idx in selected_nav_indices:
+            left = make_info_panel(
+                args.panel_w,
+                args.panel_h,
+                "Navigation",
+                [
+                    f"waypoint {nav_idx + 1}/{len(route_traj)}",
+                    f"route x={route_traj[nav_idx][1]:.2f} m",
+                    f"route y={route_traj[nav_idx][2]:.2f} m",
+                    "orange: planned route progress",
+                    "red: current navigation position",
+                ],
+            )
+            thumb = draw_stage_label(last_video_frame, "Navigation")
+            thumb = fit_panel(thumb, args.panel_w - 40, 140)
+            left[-thumb.shape[0] - 18 : -18, 20 : 20 + thumb.shape[1]] = thumb
+
+            right = render_navigation_map(
+                free_mask,
+                camera_traj,
+                route_traj,
+                nav_idx,
+                resolution,
+                origin_x,
+                origin_y,
+            )
+            footer = f"route progress {nav_idx + 1}/{len(route_traj)}"
+            canvas = compose_canvas(
+                left,
+                fit_panel(right, args.panel_w, args.panel_h),
+                "Stage 2: Navigation rollout over the final map",
+                footer,
+            )
+            frames.append(Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)))
+
     cap.release()
-
-    selected_nav_indices = list(range(0, len(route_traj), max(1, args.nav_sample)))
-    if selected_nav_indices[-1] != len(route_traj) - 1:
-        selected_nav_indices.append(len(route_traj) - 1)
-
-    for nav_idx in selected_nav_indices:
-        left = make_info_panel(
-            args.panel_w,
-            args.panel_h,
-            "Navigation",
-            [
-                f"waypoint {nav_idx + 1}/{len(route_traj)}",
-                f"route x={route_traj[nav_idx][1]:.2f} m",
-                f"route y={route_traj[nav_idx][2]:.2f} m",
-                "orange: planned route progress",
-                "red: current navigation position",
-            ],
-        )
-        thumb = draw_stage_label(last_video_frame, "Navigation")
-        thumb = fit_panel(thumb, args.panel_w - 40, 140)
-        left[-thumb.shape[0] - 18 : -18, 20 : 20 + thumb.shape[1]] = thumb
-
-        right = render_navigation_map(
-            free_mask,
-            camera_traj,
-            route_traj,
-            nav_idx,
-            resolution,
-            origin_x,
-            origin_y,
-        )
-        footer = f"route progress {nav_idx + 1}/{len(route_traj)}"
-        canvas = compose_canvas(
-            left,
-            fit_panel(right, args.panel_w, args.panel_h),
-            "Stage 2: Navigation rollout over the final map",
-            footer,
-        )
-        frames.append(Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)))
 
     if not frames:
         raise SystemExit("No GIF frames were created")

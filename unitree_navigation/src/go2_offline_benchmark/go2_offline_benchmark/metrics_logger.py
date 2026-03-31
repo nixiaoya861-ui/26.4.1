@@ -9,7 +9,7 @@ from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
 from rclpy.node import Node
 
-from .common import append_csv_row, save_json
+from .common import append_csv_row, reliable_qos, save_json
 
 
 class MetricsLogger(Node):
@@ -57,11 +57,11 @@ class MetricsLogger(Node):
         self.replan_count = 0
         self.collision = False
 
-        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, 50)
-        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, 20)
-        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, 50)
-        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, 10)
-        self.create_subscription(NavPath, self.path_topic, self.path_cb, 20)
+        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, reliable_qos(50))
+        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, reliable_qos(20))
+        self.create_subscription(Twist, self.cmd_vel_topic, self.cmd_cb, reliable_qos(50))
+        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, reliable_qos(10))
+        self.create_subscription(NavPath, self.path_topic, self.path_cb, reliable_qos(20))
         self.timer = self.create_timer(1.0 / self.tick_hz, self.tick)
 
         save_json(str(Path(self.output_csv).with_suffix('.json')), {

@@ -8,6 +8,8 @@ from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 
+from .common import reliable_qos, sensor_qos
+
 
 def quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
     siny_cosp = 2.0 * (w * z + x * y)
@@ -127,12 +129,12 @@ class TraversabilityOverlayNode(Node):
         self.warned_missing_intrinsics = False
         self.warned_bad_image = False
 
-        self.pub = self.create_publisher(Image, self.image_out, self.queue_size)
-        self.create_subscription(Image, self.image_in, self.image_cb, self.queue_size)
-        self.create_subscription(OccupancyGrid, self.map_in, self.map_cb, 20)
-        self.create_subscription(Odometry, self.odom_in, self.odom_cb, 50)
-        self.create_subscription(CameraInfo, self.camera_info_topic, self.camera_info_cb, self.queue_size)
-        self.create_subscription(Path, self.path_topic, self.path_cb, 20)
+        self.pub = self.create_publisher(Image, self.image_out, sensor_qos(5))
+        self.create_subscription(Image, self.image_in, self.image_cb, sensor_qos(5))
+        self.create_subscription(OccupancyGrid, self.map_in, self.map_cb, reliable_qos(20))
+        self.create_subscription(Odometry, self.odom_in, self.odom_cb, reliable_qos(50))
+        self.create_subscription(CameraInfo, self.camera_info_topic, self.camera_info_cb, sensor_qos(5))
+        self.create_subscription(Path, self.path_topic, self.path_cb, reliable_qos(20))
 
     def map_cb(self, msg: OccupancyGrid) -> None:
         self.map_msg = msg

@@ -13,10 +13,9 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry, Path as NavPath
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from .common import ensure_dir, save_json, yaw_to_quaternion
+from .common import ensure_dir, reliable_qos, save_json, yaw_to_quaternion
 
 
 def quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
@@ -97,6 +96,7 @@ class TravRouteManagerNode(Node):
         self.declare_parameter('publish_intermediate_goals', True)
         self.declare_parameter('shutdown_on_completion', True)
         self.declare_parameter('shutdown_delay_sec', 0.5)
+        self.declare_parameter('aligned_odom_qos_lifespan_sec', 0.5)
         self.declare_parameter('summary_path', str(Path.home() / 'runs' / 'trav_map_go2' / timestamp / 'mission_summary.json'))
         self.declare_parameter('actual_path_csv', str(Path.home() / 'runs' / 'trav_map_go2' / timestamp / 'actual_path.csv'))
 
@@ -124,6 +124,7 @@ class TravRouteManagerNode(Node):
         self.publish_intermediate_goals = bool(self.get_parameter('publish_intermediate_goals').value)
         self.shutdown_on_completion = bool(self.get_parameter('shutdown_on_completion').value)
         self.shutdown_delay_sec = max(0.0, float(self.get_parameter('shutdown_delay_sec').value))
+        self.aligned_odom_qos_lifespan_sec = float(self.get_parameter('aligned_odom_qos_lifespan_sec').value)
         self.summary_path = Path(str(self.get_parameter('summary_path').value))
         self.actual_path_csv = Path(str(self.get_parameter('actual_path_csv').value))
         ensure_dir(str(self.summary_path.parent))
@@ -139,13 +140,17 @@ class TravRouteManagerNode(Node):
         )
         self.planned_distance_m = path_length_xy([(row[1], row[2]) for row in self.route_rows])
 
-        latched_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.aligned_odom_pub = self.create_publisher(Odometry, self.aligned_odom_topic, 20)
+        latched_qos = reliable_qos(1, transient_local=True)
+        self.aligned_odom_pub = self.create_publisher(
+            Odometry,
+            self.aligned_odom_topic,
+            reliable_qos(20, lifespan_sec=self.aligned_odom_qos_lifespan_sec),
+        )
         self.planned_path_pub = self.create_publisher(NavPath, self.planned_path_topic, latched_qos)
         self.actual_path_pub = self.create_publisher(NavPath, self.actual_path_topic, latched_qos)
-        self.goal_pub = self.create_publisher(PoseStamped, self.goal_topic, 10)
-        self.status_pub = self.create_publisher(String, self.status_topic, 10)
-        self.create_subscription(Odometry, self.raw_odom_topic, self.odom_cb, 50)
+        self.goal_pub = self.create_publisher(PoseStamped, self.goal_topic, reliable_qos(10))
+        self.status_pub = self.create_publisher(String, self.status_topic, reliable_qos(10))
+        self.create_subscription(Odometry, self.raw_odom_topic, self.odom_cb, reliable_qos(50))
         self.timer = self.create_timer(max(0.1, self.publish_period_sec), self.timer_cb)
 
         self.planned_path_msg = self._build_planned_path_msg()

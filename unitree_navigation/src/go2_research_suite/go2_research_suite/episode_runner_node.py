@@ -9,7 +9,7 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
 from std_msgs.msg import String
 
-from .common import load_goals_file, random_rng, resolve_benchmark_file, save_json
+from .common import load_goals_file, random_rng, reliable_qos, resolve_benchmark_file, save_json
 from .plot_metrics import main as plot_metrics_main
 
 
@@ -42,10 +42,10 @@ class EpisodeRunnerNode(Node):
         self.out_dir = str(self.get_parameter('out_dir').value)
         self.auto_plot = bool(self.get_parameter('auto_plot').value)
 
-        self.pub = self.create_publisher(PoseStamped, self.goal_topic, 10)
-        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, 5)
-        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, 10)
-        self.create_subscription(String, '/episode_event', self.event_cb, 20)
+        self.pub = self.create_publisher(PoseStamped, self.goal_topic, reliable_qos(10))
+        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, reliable_qos(5))
+        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, reliable_qos(10))
+        self.create_subscription(String, '/episode_event', self.event_cb, reliable_qos(20))
         self.timer = self.create_timer(1.0, self.tick)
         self.shutdown_timer = None
 

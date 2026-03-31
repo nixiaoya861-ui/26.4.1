@@ -9,6 +9,8 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 
+from .common import reliable_qos, sensor_qos
+
 
 def ros_image_to_bgr(msg: Image) -> Optional[np.ndarray]:
     if msg.height <= 0 or msg.width <= 0:
@@ -73,10 +75,10 @@ class VideoMosaicRecorder(Node):
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
         self.target_frame_count = self.resolve_target_frame_count()
 
-        self.create_subscription(Image, self.raw_topic, self.raw_cb, self.queue_size)
-        self.create_subscription(Image, self.overlay_topic, self.overlay_cb, self.queue_size)
-        self.create_subscription(OccupancyGrid, self.trail_map_topic, self.trail_map_cb, 20)
-        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, 50)
+        self.create_subscription(Image, self.raw_topic, self.raw_cb, sensor_qos(5))
+        self.create_subscription(Image, self.overlay_topic, self.overlay_cb, sensor_qos(5))
+        self.create_subscription(OccupancyGrid, self.trail_map_topic, self.trail_map_cb, reliable_qos(20))
+        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, reliable_qos(50))
 
     def resolve_target_frame_count(self) -> int:
         duration = self.target_duration_sec

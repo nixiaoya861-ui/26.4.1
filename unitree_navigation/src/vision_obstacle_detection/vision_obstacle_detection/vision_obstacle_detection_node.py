@@ -14,7 +14,10 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import Point, PoseStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from rclpy.duration import Duration
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
 from sensor_msgs.msg import Image
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker
@@ -31,6 +34,40 @@ def quat_to_yaw(x: float, y: float, z: float, w: float) -> float:
     siny_cosp = 2.0 * (w * z + x * y)
     cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
     return math.atan2(siny_cosp, cosy_cosp)
+
+
+def make_qos(
+    depth: int,
+    *,
+    reliable: bool,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    qos = QoSProfile(depth=max(1, int(depth)))
+    qos.history = HistoryPolicy.KEEP_LAST
+    qos.reliability = ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT
+    qos.durability = DurabilityPolicy.TRANSIENT_LOCAL if transient_local else DurabilityPolicy.VOLATILE
+    if lifespan_sec is not None and lifespan_sec > 0.0:
+        qos.lifespan = Duration(seconds=float(lifespan_sec))
+    return qos
+
+
+def reliable_qos(
+    depth: int = 10,
+    *,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    return make_qos(
+        depth,
+        reliable=True,
+        transient_local=transient_local,
+        lifespan_sec=lifespan_sec,
+    )
+
+
+def sensor_qos(depth: int = 5, *, lifespan_sec: Optional[float] = None) -> QoSProfile:
+    return make_qos(depth, reliable=False, lifespan_sec=lifespan_sec)
 
 
 class TTYGuard:
@@ -113,6 +150,8 @@ class AStarNode(Node):
         self.declare_parameter('manual_turn', 0.8)
         self.declare_parameter('rgb_topic', '/camera/color/image_raw')
         self.declare_parameter('image_timeout_sec', 0.5)
+        self.declare_parameter('odom_timeout_sec', 0.5)
+        self.declare_parameter('odom_slowdown_timeout_sec', 0.0)
         self.declare_parameter('vision_min_quality', 0.2)
         self.declare_parameter('vision_speed_sensitivity', 0.8)
         self.declare_parameter('vision_yaw_sensitivity', 0.6)
@@ -134,6 +173,12 @@ class AStarNode(Node):
         self.manual_mode = (str(self.get_parameter('start_mode').value).lower() == 'manual')
         self.rgb_topic = str(self.get_parameter('rgb_topic').value)
         self.image_timeout_sec = float(self.get_parameter('image_timeout_sec').value)
+        self.odom_timeout_sec = float(self.get_parameter('odom_timeout_sec').value)
+        self.odom_slowdown_timeout_sec = float(self.get_parameter('odom_slowdown_timeout_sec').value)
+        if self.odom_timeout_sec <= 0.0:
+            self.odom_timeout_sec = 0.5
+        if self.odom_slowdown_timeout_sec <= 0.0 or self.odom_slowdown_timeout_sec >= self.odom_timeout_sec:
+            self.odom_slowdown_timeout_sec = max(0.05, min(self.odom_timeout_sec * 0.5, self.odom_timeout_sec - 0.05))
         self.vision_min_quality = float(self.get_parameter('vision_min_quality').value)
         self.vision_speed_sensitivity = float(self.get_parameter('vision_speed_sensitivity').value)
         self.vision_yaw_sensitivity = float(self.get_parameter('vision_yaw_sensitivity').value)
@@ -147,10 +192,10 @@ class AStarNode(Node):
             enable_simplify=bool(self.get_parameter('enable_simplify').value),
         )
 
-        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, 5)
-        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, 10)
-        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, 10)
-        self.create_subscription(Image, self.rgb_topic, self.image_cb, 10)
+        self.create_subscription(OccupancyGrid, self.map_topic, self.map_cb, reliable_qos(5))
+        self.create_subscription(Odometry, self.odom_topic, self.odom_cb, reliable_qos(10))
+        self.create_subscription(PoseStamped, self.goal_topic, self.goal_cb, reliable_qos(10))
+        self.create_subscription(Image, self.rgb_topic, self.image_cb, sensor_qos(5))
 
         self.twist_pub = None
         self.control_publisher = None
@@ -163,25 +208,26 @@ class AStarNode(Node):
                     'control_mode=unitree requires unitree_api. Build/source the message package first, or run with control_mode:=twist.'
                 ) from exc
             self.RequestMsg = Request
-            self.control_publisher = self.create_publisher(self.RequestMsg, '/api/sport/request', 10)
+            self.control_publisher = self.create_publisher(self.RequestMsg, '/api/sport/request', reliable_qos(10))
             self.get_logger().info('control_mode=unitree -> publish /api/sport/request')
         elif self.control_mode == 'twist':
-            self.twist_pub = self.create_publisher(Twist, self.cmd_vel_topic, 10)
+            self.twist_pub = self.create_publisher(Twist, self.cmd_vel_topic, reliable_qos(10))
             self.get_logger().info(f'control_mode=twist -> publish {self.cmd_vel_topic}')
         else:
             raise RuntimeError(f'Unknown control_mode: {self.control_mode}')
 
-        self.pub_path = self.create_publisher(Path, '/a_star_path', 10)
-        self.pub_mkr_path = self.create_publisher(Marker, '/a_star_markers/path', 1)
-        self.pub_mkr_start = self.create_publisher(Marker, '/a_star_markers/start', 1)
-        self.pub_mkr_goal = self.create_publisher(Marker, '/a_star_markers/goal', 1)
+        self.pub_path = self.create_publisher(Path, '/a_star_path', reliable_qos(10))
+        self.pub_mkr_path = self.create_publisher(Marker, '/a_star_markers/path', reliable_qos(1))
+        self.pub_mkr_start = self.create_publisher(Marker, '/a_star_markers/start', reliable_qos(1))
+        self.pub_mkr_goal = self.create_publisher(Marker, '/a_star_markers/goal', reliable_qos(1))
 
         self.map: Optional[OccupancyGrid] = None
         self.odom: Optional[Odometry] = None
         self.goal: Optional[PoseStamped] = None
         self.goal_reached_logged = False
         self.short_path_fallback_logged = False
-        self.last_image_time = None
+        self.last_image_time: Optional[Time] = None
+        self.last_odom_time: Optional[Time] = None
         self.last_image_brightness = 0.0
         self.last_image_contrast = 0.0
         self.last_vision_quality = 0.0
@@ -189,6 +235,9 @@ class AStarNode(Node):
         self.image_encoding_warned = False
         self.image_missing_warned = False
         self.image_stale_warned = False
+        self.odom_missing_warned = False
+        self.odom_slow_warned = False
+        self.odom_stale_warned = False
         self.shutting_down = False
 
         self.kb_cmd = {'x': 0.0, 'y': 0.0, 'z': 0.0}
@@ -219,6 +268,8 @@ class AStarNode(Node):
         period: {self.period}s
         control_mode: {self.control_mode}
         mode: {'manual' if self.manual_mode else 'auto'}
+        image_timeout_sec: {self.image_timeout_sec:.2f}
+        odom_timeout_sec: {self.odom_timeout_sec:.2f} (slowdown after {self.odom_slowdown_timeout_sec:.2f}s)
         ''')
 
     def map_cb(self, msg: OccupancyGrid):
@@ -226,6 +277,10 @@ class AStarNode(Node):
 
     def odom_cb(self, msg: Odometry):
         self.odom = msg
+        self.last_odom_time = self._msg_time_or_now(msg)
+        self.odom_missing_warned = False
+        self.odom_slow_warned = False
+        self.odom_stale_warned = False
 
     def goal_cb(self, msg: PoseStamped):
         self.goal = msg
@@ -242,7 +297,7 @@ class AStarNode(Node):
         brightness_score = max(0.0, 1.0 - min(abs(brightness - 0.5) / 0.5, 1.0))
         quality = max(self.vision_min_quality, 0.65 * brightness_score + 0.35 * contrast_score)
 
-        self.last_image_time = self.get_clock().now()
+        self.last_image_time = self._msg_time_or_now(msg)
         self.last_image_brightness = brightness
         self.last_image_contrast = contrast_score
         self.last_vision_quality = min(1.0, quality)
@@ -340,16 +395,22 @@ class AStarNode(Node):
                 return float(x), float(y)
         return float(gx), float(gy)
 
-    def _image_is_stale(self) -> bool:
-        if self.last_image_time is None:
-            return True
-        age = (self.get_clock().now() - self.last_image_time).nanoseconds / 1e9
-        return age > self.image_timeout_sec
+    def _msg_time_or_now(self, msg) -> Time:
+        stamp = getattr(getattr(msg, 'header', None), 'stamp', None)
+        if stamp is not None and (int(stamp.sec) != 0 or int(stamp.nanosec) != 0):
+            return Time.from_msg(stamp, clock_type=self.get_clock().clock_type)
+        return self.get_clock().now()
+
+    def _message_age_sec(self, msg_time: Optional[Time]) -> Optional[float]:
+        if msg_time is None:
+            return None
+        return max(0.0, (self.get_clock().now() - msg_time).nanoseconds / 1e9)
 
     def _image_age_sec(self) -> Optional[float]:
-        if self.last_image_time is None:
-            return None
-        return (self.get_clock().now() - self.last_image_time).nanoseconds / 1e9
+        return self._message_age_sec(self.last_image_time)
+
+    def _odom_age_sec(self) -> Optional[float]:
+        return self._message_age_sec(self.last_odom_time)
 
     def _handle_stale_image_guard(self) -> bool:
         age = self._image_age_sec()
@@ -373,6 +434,39 @@ class AStarNode(Node):
         self.image_stale_warned = False
         return False
 
+    def _handle_stale_odom_guard(self) -> Optional[float]:
+        age = self._odom_age_sec()
+        if age is None or self.odom is None:
+            if not self.odom_missing_warned:
+                self.get_logger().warn(
+                    f'Waiting for first odom on {self.odom_topic} before autonomous motion.'
+                )
+                self.odom_missing_warned = True
+            self._publish_stop()
+            return None
+        if age > self.odom_timeout_sec:
+            if not self.odom_stale_warned:
+                self.get_logger().warn(
+                    f'Odom stream on {self.odom_topic} is stale ({age:.2f}s > {self.odom_timeout_sec:.2f}s); stopping until fresh odom arrives.'
+                )
+                self.odom_stale_warned = True
+            self._publish_stop()
+            return None
+        self.odom_missing_warned = False
+        self.odom_stale_warned = False
+        if age <= self.odom_slowdown_timeout_sec:
+            self.odom_slow_warned = False
+            return 1.0
+
+        window = max(1e-6, self.odom_timeout_sec - self.odom_slowdown_timeout_sec)
+        slowdown = max(0.0, 1.0 - ((age - self.odom_slowdown_timeout_sec) / window))
+        if not self.odom_slow_warned:
+            self.get_logger().warn(
+                f'Odom stream on {self.odom_topic} is aging ({age:.2f}s); reducing speed until fresh odom arrives.'
+            )
+            self.odom_slow_warned = True
+        return slowdown
+
     def timer_cb(self):
         if self.shutting_down:
             return
@@ -382,7 +476,10 @@ class AStarNode(Node):
                 self._publish_motion(cmd['x'], cmd['y'], cmd['z'])
             return
 
-        if self.odom is None or self.map is None or self.goal is None:
+        if self.map is None or self.goal is None:
+            return
+        odom_scale = self._handle_stale_odom_guard()
+        if odom_scale is None:
             return
         if self._handle_stale_image_guard():
             return
@@ -444,6 +541,8 @@ class AStarNode(Node):
         quality = max(self.vision_min_quality, min(1.0, self.last_vision_quality))
         speed_scale = max(0.1, 1.0 - self.vision_speed_sensitivity * (1.0 - quality))
         yaw_scale = 1.0 + self.vision_yaw_sensitivity * (1.0 - quality)
+        speed_scale *= odom_scale
+        yaw_scale *= odom_scale
 
         max_vx, min_vx = 0.3 * speed_scale, 0.15 * speed_scale
         max_vy, max_wz = 0.15 * speed_scale, 0.8 * yaw_scale

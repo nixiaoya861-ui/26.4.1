@@ -3,9 +3,11 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from ament_index_python.packages import get_package_share_directory
+from rclpy.duration import Duration
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from yaml import safe_load
 
 
@@ -35,6 +37,40 @@ def save_json(path: str, payload: dict) -> None:
 def yaw_to_quaternion(yaw: float) -> Tuple[float, float, float, float]:
     half = yaw * 0.5
     return 0.0, 0.0, math.sin(half), math.cos(half)
+
+
+def make_qos(
+    depth: int,
+    *,
+    reliable: bool,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    qos = QoSProfile(depth=max(1, int(depth)))
+    qos.history = HistoryPolicy.KEEP_LAST
+    qos.reliability = ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT
+    qos.durability = DurabilityPolicy.TRANSIENT_LOCAL if transient_local else DurabilityPolicy.VOLATILE
+    if lifespan_sec is not None and lifespan_sec > 0.0:
+        qos.lifespan = Duration(seconds=float(lifespan_sec))
+    return qos
+
+
+def reliable_qos(
+    depth: int = 10,
+    *,
+    transient_local: bool = False,
+    lifespan_sec: Optional[float] = None,
+) -> QoSProfile:
+    return make_qos(
+        depth,
+        reliable=True,
+        transient_local=transient_local,
+        lifespan_sec=lifespan_sec,
+    )
+
+
+def sensor_qos(depth: int = 5, *, lifespan_sec: Optional[float] = None) -> QoSProfile:
+    return make_qos(depth, reliable=False, lifespan_sec=lifespan_sec)
 
 
 def load_map_yaml_from_package(package_name: str, map_name: str = 'simple.yaml') -> str:
