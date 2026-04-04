@@ -1,4 +1,4 @@
-# 基于 Intel RealSense D435i 与 RTAB-Map 的 Unitree Go2 建图与导航系统（ROS 2 Humble）
+# Unitree Go2 建图与导航系统（ROS 2 Humble）
 
 本项目构建了一个完整的 四足机器人建图 + 定位 + 路径规划导航系统，基于：
 Intel RealSense D435i（RGB-D + IMU）
