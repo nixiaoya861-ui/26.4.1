@@ -1,4 +1,4 @@
-# 🦾 基于 Intel RealSense D435i 与 RTAB-Map 的 Unitree Go2 建图与导航系统（ROS 2 Humble）
+# 基于 Intel RealSense D435i 与 RTAB-Map 的 Unitree Go2 建图与导航系统（ROS 2 Humble）
 
 本项目构建了一个完整的 四足机器人建图 + 定位 + 路径规划导航系统，基于：
 Intel RealSense D435i（RGB-D + IMU）
@@ -12,7 +12,7 @@ ROS 2 Humble（Ubuntu 22.04）
 
 ---
 
-## 🚀 一、项目简介
+## 一、项目简介
 
 本项目的主要目标是让 **Unitree Go2** 机器人能够利用 **Intel RealSense D435i** 相机进行 **实时环境感知与地图构建**。  
 系统成功解决了 RTAB-Map 常见的“相机数据与里程计时间戳不匹配”问题，实现了流畅的 SLAM 映射过程。  
@@ -23,9 +23,9 @@ ROS 2 Humble（Ubuntu 22.04）
 
 ---
 
-## 🧩 二、功能特点
+##  二、功能特点
 
-🔍 SLAM（建图 & 定位）
+ SLAM（建图 & 定位）
 RGB-D + IMU 输入（RealSense D435i）
 RTAB-Map 实时建图 & 回环检测
 发布 2D OccupancyGrid + 3D OctoMap
@@ -33,22 +33,22 @@ RTAB-Map 实时建图 & 回环检测
 map → odom → base_link → camera_link → camera_color_optical_frame
 解决 RealSense 时间戳不同步问题
 
-🚙 机器人运动与姿态
+机器人运动与姿态
 订阅 Unitree Go2 里程计 /utlidar/robot_odom
 自带 /robot_odom_fixed 时间戳修复机制
 实现 RTAB-Map 与 Unitree odom 的稳定融合
 
-🗺 路径规划（A* Algorithm）
+ 路径规划（A* Algorithm）
 基于 RTAB-Map 发布的 占据栅格图
 全局规划（Python 实现）自动避开障碍物
 输出优化后的全局路径（Path msg）
 
-🎯 轨迹跟随（Pure-Pursuit）
+ 轨迹跟随（Pure-Pursuit）
 实现 前视距离追踪算法
 自动计算局部目标点
 平滑控制机器狗姿态与运动方向
 
-🧭 导航系统（集成）
+ 导航系统（集成）
 SLAM → 地图
 A* → 全局路径
 CMD 速度输出 → Unitree Go2 实际运动
@@ -61,7 +61,7 @@ RViz2 & rtabmapviz 可视化
 
 ---
 
-## ⚙️ 三、系统环境
+##  三、系统环境
 
 | 组件 | 版本 |
 |------|------|
@@ -75,7 +75,7 @@ RViz2 & rtabmapviz 可视化
 
 ---
 
-## 🧠 四、工作空间构建
+##  四、工作空间构建
 
 ```bash
 # 1. 克隆仓库
@@ -92,7 +92,7 @@ source install/setup.bash
 
 ---
 
-## 🔧 五、A*与导航模块配置
+##  五、A*与导航模块配置
 首先按照宇树官方要求配置unitree_go2的ROS2服务接口：https://support.unitree.com/home/zh/developer/ROS2_service
 并且检查是否连接成功。成功之后可以关闭节点。将导航节点的src合并到宇树ros2服务接口中编译。
 ```bash
@@ -105,7 +105,7 @@ source install/setup.bash
 
 ---
 
-## 🔧 六、系统启动与使用
+##  六、系统启动与使用
 首先将unitree go2（具体连接方法参考https://support.unitree.com/home/zh/developer/ROS2_service）和相机连接到电脑
  
 ```bash
@@ -152,7 +152,7 @@ rviz2
 
 ---
 
-## 🔧 七、实验结果
+##  七、实验结果
 ![实验结果](images/11.gif)
 ![实验结果](images/22.gif)
 ![实验结果](images/33.gif)
@@ -163,7 +163,7 @@ rviz2
 ---
 
 
-## 🔧 八、离线视频评测（无硬件）
+##  八、离线视频评测（无硬件）
 
 仓库现在额外提供了一个纯离线评测包 `go2_offline_benchmark`，可以在 **不连接 Unitree Go2、也不连接 RealSense** 的情况下直接运行：
 
@@ -194,7 +194,7 @@ ros2 launch go2_offline_benchmark offline_video_benchmark.launch.py   video_path
 
 ---
 
-## 🔧 九、统一收敛入口
+##  九、统一收敛入口
 
 仓库现在提供了一个统一入口：
 
